@@ -1,0 +1,1 @@
+include ./external/toshiba_mcu/mpq-ext-sproc/Android.mk
