@@ -73,13 +73,6 @@ void INT7_IRQHandler(void)
 #endif
 }
 
-unsigned char SP_GetMPQState(void)
-{
-   unsigned char x = 0;
-   x = GPIO_ReadDataBit(GPIO_PH, GPIO_BIT_1);
-   return x;
-}
-
 void SP_HandleMPQWakeup(void)
 {
    switch (mpq_state)
@@ -116,6 +109,12 @@ void SP_HandleHDMIHotplug(void)
       if (hdmi_hotplug_mask != 0x0)
       {
          SP_HandleMPQWakeup();
+      }
+
+      if (mpq_state == MPQ_STATE_POWERDOWN)
+      {
+         hdmi_state_changed = 0;
+         return;
       }
 
       /* Send Hotplug Event to Host */
@@ -224,11 +223,6 @@ void SP_ConfigGPIO(void)
    GPIO_EnableFuncReg(GPIO_PK, GPIO_FUNC_REG_1, GPIO_BIT_1);
    CG_SetSCOUTSrc(CG_SCOUT_SRC_FSYS);
 
-   /* Set PH1 as Input for MPQMCU_ACK */
-   GPIO_DisableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_1);
-   GPIO_SetOpenDrain(GPIO_PH, GPIO_BIT_1, ENABLE);
-   GPIO_SetInputEnableReg(GPIO_PH, GPIO_BIT_1, ENABLE);
-
    /* Pin Configuration for HDMI/VGA Hot Plug Detection - PJ0-PJ3/PJ7 */
    GPIO_EnableFuncReg(GPIO_PJ, GPIO_FUNC_REG_1, GPIO_BIT_0);
    GPIO_EnableFuncReg(GPIO_PJ, GPIO_FUNC_REG_1, GPIO_BIT_1);
@@ -273,6 +267,17 @@ void SP_ConfigGPIO(void)
    NVIC_Enable_Interrupt(INT7_interrupt);
 #endif
 
+   /* PH0 - Switch to TB0IN0 */
+   GPIO_SetOpenDrain(GPIO_PH, GPIO_BIT_0, ENABLE);
+   GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_0, GPIO_BIT_VALUE_1);
+   GPIO_SetInputEnableReg(GPIO_PH, GPIO_BIT_0, ENABLE);
+   GPIO_EnableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_0);
+
+   /* Set PH1 as Input for MPQMCU_ACK */
+   GPIO_SetOpenDrain(GPIO_PH, GPIO_BIT_1, ENABLE);
+   GPIO_SetInputEnableReg(GPIO_PH, GPIO_BIT_1, ENABLE);
+   GPIO_EnableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_1);
+
    INT_FREE();
 }
 
@@ -287,31 +292,81 @@ void SP_WaitForDelay(unsigned int delay_ms)
    myTMRB.UpCntCtrl = TMRB_FREE_RUN;
    myTMRB.Duty = TMRB_1ms / 2U;        /* Specific value depends on system clock */
 
+   TMRB_Enable(TSB_TB1);
+   TMRB_SetRunState(TSB_TB1, TMRB_STOP);
+   TMRB_SetDoubleBuf(TSB_TB1, DISABLE);
+   TMRB_Init(TSB_TB1, &myTMRB);
+
+   ffopTMRB.FlipflopCtrl = TMRB_FLIPFLOP_CLEAR;
+   ffopTMRB.FlipflopReverseTrg = (TMRB_FLIPFLOP_MATCH_CYCLE | TMRB_FLIPFLOP_MATCH_DUTY);
+   TMRB_SetFlipFlop(TSB_TB1, &ffopTMRB);
+   TMRB_SetCaptureTiming(TSB_TB1, TMRB_DISABLE_CAPTURE);
+
+   TMRB_SetRunState(TSB_TB1, TMRB_RUN);
+
+   /* Wait for the timer to stop */
+   while ((TSB_TB1->ST & 0x2) == 0);
+
+   TMRB_SetRunState(TSB_TB1, TMRB_STOP);
+   TMRB_Disable(TSB_TB1);
+}
+
+volatile unsigned short count  = 0;
+void INTCAP00_IRQHandler()
+{
+   count++;
+}
+
+void INTCAP01_IRQHandler()
+{
+   if (count == 1)
+   {
+      if (mpq_state == MPQ_STATE_ACTIVE)
+      {
+         mpq_state = MPQ_STATE_SUSPEND;
+      }
+      else if (mpq_state == MPQ_STATE_SUSPEND)
+      {
+         mpq_state = MPQ_STATE_ACTIVE;
+      }
+   }
+   else if (count == 2)
+   {
+      mpq_state = MPQ_STATE_POWERDOWN;
+   }
+   count = 0;
+}
+
+void SP_TimerCaptureInit(void)
+{
+   TMRB_InitTypeDef myTMRB;
+
+   myTMRB.Mode = TMRB_INTERVAL_TIMER;
+   myTMRB.ClkDiv = TMRB_CLK_DIV_8;
+   myTMRB.Cycle = 6;
+   myTMRB.UpCntCtrl = TMRB_FREE_RUN;
+   myTMRB.Duty = 3;
+
    TMRB_Enable(TSB_TB0);
    TMRB_SetRunState(TSB_TB0, TMRB_STOP);
    TMRB_SetDoubleBuf(TSB_TB0, DISABLE);
    TMRB_Init(TSB_TB0, &myTMRB);
 
-   ffopTMRB.FlipflopCtrl = TMRB_FLIPFLOP_CLEAR;
-   ffopTMRB.FlipflopReverseTrg = (TMRB_FLIPFLOP_MATCH_CYCLE | TMRB_FLIPFLOP_MATCH_DUTY);
-   TMRB_SetFlipFlop(TSB_TB0, &ffopTMRB);
-   TMRB_SetCaptureTiming(TSB_TB0, TMRB_DISABLE_CAPTURE);
+   TMRB_SetCaptureTiming(TSB_TB0, TMRB_CAPTURE_IN_RISING);
+
+   NVIC_Enable_Interrupt(INTCAP00_interrupt);
+   NVIC_Enable_Interrupt(INTCAP01_interrupt);
 
    TMRB_SetRunState(TSB_TB0, TMRB_RUN);
-
-   /* Wait for the timer to stop */
-   while ((TSB_TB0->ST & 0x2) == 0);
-
-   TMRB_SetRunState(TSB_TB0, TMRB_STOP);
-   TMRB_Disable(TSB_TB0);
 }
-
 
 void SP_HardwareInit(void)
 {
    SystemInit();
 
    SP_ConfigGPIO();
+
+   SP_TimerCaptureInit();
 }
 
 void SP_IssuePMICReset(void)
@@ -329,7 +384,7 @@ void SP_IssuePMICReset(void)
    GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_2, GPIO_BIT_VALUE_0);
 
    /* Hold it low for some time */
-   for (i = 0; i < 4000; i++)
+   for (i = 0; i < 1000; i++)
      SP_WaitForDelay(1);
 
    /* Set the GPIO-PH2 to High */
@@ -349,8 +404,6 @@ void SP_PowerOffPMIC(void)
 
    /* Set the GPIO-PH4 to High */
    GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_4, GPIO_BIT_VALUE_1);
-
-   SP_RedLEDPower(OFF);
 }
 
 void SIO_Configuration(TSB_SC_TypeDef * SCx)

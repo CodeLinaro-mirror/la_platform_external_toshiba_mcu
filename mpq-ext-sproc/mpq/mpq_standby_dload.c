@@ -239,17 +239,10 @@ static int mpq_standby_dload_init(void)
    int ret = 0;
 
    /* Set Boot Pin to Low */
-   ret = mpq_standby_gpio_set_direction(MPQ_GPIO_DIR_OUT);
+   ret = mpq_standby_mcu_gpio_ctrl(SET_MCU_BOOT_DLOAD);
    if (ret)
    {
-      MPQ_SP_DBG_MSG("mpq_standby_gpio_set_direction failed with %d\n", ret);
-      goto cleanup;
-   }
-
-   ret = mpq_standby_gpio_set_value(MPQ_GPIO_LOW);
-   if (ret)
-   {
-      MPQ_SP_DBG_MSG("mpq_standby_gpio_set_value failed with %d\n", ret);
+      MPQ_SP_DBG_MSG("mpq_standby_mcu_gpio_ctrl failed with %d\n", ret);
       goto cleanup;
    }
 
@@ -384,13 +377,6 @@ int mpq_standby_erase_flash(void)
    MPQ_SP_DBG_MSG("MCU Chip Erase Complete.\n");
 cleanup:
 
-   /* Pull the GPIO High */
-   ret = mpq_standby_gpio_set_value(MPQ_GPIO_HIGH);
-   if (ret)
-   {
-      MPQ_SP_DBG_MSG("mpq_standby_gpio_set_value failed with %d\n", ret);
-      goto cleanup;
-   }
 
    mpq_standby_dload_term();
    return ret;
@@ -488,6 +474,47 @@ int mpq_standby_upgrade_fw(void)
       ret = -EIO;
       goto cleanup;
    }
+
+   /* Send Flash Erase Command Code */
+   cmd = 0x40;
+   ret = mpq_standby_uart_write(&cmd, sizeof(char));
+
+   ack = 0x00;
+   ret = mpq_standby_uart_read(&ack, sizeof(char));
+
+   if (ack != 0x40)
+   {
+      MPQ_SP_DBG_MSG("Failed in Flash Erase Command : ACK 0x%02x\n", ack);
+      ret =  -EIO;
+      goto cleanup;
+   }
+
+   /* Send Chip Erase Command Code */
+   cmd = 0x54;
+   ret = mpq_standby_uart_write(&cmd, sizeof(char));
+
+   ack = 0x00;
+   ret = mpq_standby_uart_read(&ack, sizeof(char));
+
+   if (ack != 0x54)
+   {
+      MPQ_SP_DBG_MSG("Failed in Chip Erase Command : ACK 0x%02x\n", ack);
+      ret =  -EIO;
+      goto cleanup;
+   }
+
+   ack = 0x00;
+   ret = mpq_standby_uart_read(&ack, sizeof(char));
+
+   if (ack != 0x4F)
+   {
+      MPQ_SP_DBG_MSG("Failed in Chip Erase Command : ACK 0x%02x\n", ack);
+      ret =  -EIO;
+      goto cleanup;
+   }
+
+   usleep(10000);
+   MPQ_SP_DBG_MSG("MCU Chip Erase Complete.\n");
 
    /* Send IRAM Tx Command Code */
    cmd = 0x10;
@@ -595,14 +622,6 @@ int mpq_standby_upgrade_fw(void)
          ret = -EIO;
          goto cleanup;
       }
-   }
-
-   /* Pull the GPIO High */
-   ret = mpq_standby_gpio_set_value(MPQ_GPIO_HIGH);
-   if (ret)
-   {
-      MPQ_SP_DBG_MSG("mpq_standby_gpio_set_value failed with %d\n", ret);
-      goto cleanup;
    }
 
    /* Send Terminate String */

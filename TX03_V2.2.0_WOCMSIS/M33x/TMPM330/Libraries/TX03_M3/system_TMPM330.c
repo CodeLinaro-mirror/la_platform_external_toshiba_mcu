@@ -45,7 +45,7 @@
 
 /*-------- DEFINES -----------------------------------------------------------*/
 /* Define clocks */
-#define XTALH (10000000UL)  /* External high-speed oscillator freq */
+#define XTALH (12000000UL)  /* External high-speed oscillator freq */
 #define XTALL (   32768UL)  /* External low-speed oscillator freq  */
 
 /* Determine core clock frequency according to settings */

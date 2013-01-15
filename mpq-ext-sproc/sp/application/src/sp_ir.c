@@ -24,6 +24,7 @@
 extern unsigned char IRFrameReceived;
 extern unsigned int  IR_Command;
 
+#if(defined(RC5_FORMAT_RMC))
 void INTRMCRX1_IRQHandler(void)
 {
    RMC_INTFactor myRMC_INTFactor;
@@ -45,13 +46,53 @@ void INTRMCRX1_IRQHandler(void)
          IR_Command = myRMC_RxDataDef.RxBuf1;
 
          toggle = (toggle)?(OFF):(ON);
-         SP_GreenLEDPower(toggle);
       }
    }
 
    /* Clear RMC1 INT */
    TSB_CG->ICRCG = 0x0BU;
 }
+#endif
+
+#if(defined(SAMSUNG_NEC_RMC))
+unsigned int SP_ConvertNECxScancode(unsigned int x)
+{
+   __asm
+   {
+      RBIT x,x;
+      REV  x,x;
+   }
+
+   return (x >> 8);
+}
+
+void INTRMCRX1_IRQHandler(void)
+{
+   RMC_INTFactor myRMC_INTFactor;
+   RMC_RxDataTypeDef myRMC_RxDataDef;
+   RMC_LeaderDetection myRMC_LeaderDetection;
+
+   myRMC_INTFactor = RMC_GetINTFactor(TSB_RMC1);
+
+   if (myRMC_INTFactor.Bit.MaxDataBitCycle)
+   {
+      myRMC_LeaderDetection = RMC_GetLeader(TSB_RMC1);
+
+      if (myRMC_LeaderDetection == RMC_LEADER_DETECTED)
+      {
+         myRMC_RxDataDef = RMC_GetRxData(TSB_RMC1);
+         if (myRMC_RxDataDef.RxDataBits == 0x20)
+         {
+            IRFrameReceived = TRUE;
+            IR_Command = SP_ConvertNECxScancode(myRMC_RxDataDef.RxBuf1);
+         }
+      }
+   }
+
+   /* Clear RMC1 INT */
+   TSB_CG->ICRCG = 0x0BU;
+}
+#endif
 
 static void RMC_Configuration(TSB_RMC_TypeDef * RMCx)
 {
@@ -80,6 +121,7 @@ void SP_IRInit(void)
    TSB_CG->IMCGC = 0x31000000U;
    TSB_CG->ICRCG = 0x0BU;
 
+#if(defined(RC5_FORMAT_RMC))
    userRMC.LeaderPara.MaxCycle = RMC_MAX_CYCLE;
    userRMC.LeaderPara.MinCycle = RMC_MIN_CYCLE;
    userRMC.LeaderPara.MaxLowWidth = RMC_MAX_LOW_WIDTH;
@@ -94,6 +136,24 @@ void SP_IRInit(void)
    userRMC.SmallerThreshold = RMC_SMALLER_THRESHOLD;
    userRMC.InputSignalReversedState = ENABLE;
    userRMC.NoiseCancellationTime = RMC_NOISE_CANCELLATION_TIME;
+#endif
+
+#if(defined(SAMSUNG_NEC_RMC))
+    userRMC.LeaderPara.MaxCycle = RMC_MAX_CYCLE;
+    userRMC.LeaderPara.MinCycle = RMC_MIN_CYCLE;
+    userRMC.LeaderPara.MaxLowWidth = RMC_MAX_LOW_WIDTH;
+    userRMC.LeaderPara.MinLowWidth = RMC_MIN_LOW_WIDTH;
+    userRMC.LeaderPara.LeaderDetectionState = ENABLE;
+    userRMC.LeaderPara.LeaderINTState = DISABLE;
+    userRMC.FallingEdgeINTState = DISABLE;
+    userRMC.SignalRxMethod = RMC_RX_IN_CYCLE_METHOD;
+    userRMC.LowWidth = RMC_TRG_LOW_WIDTH;
+    userRMC.MaxDataBitCycle = RMC_TRG_MAX_DATA_BIT_CYCLE;
+    userRMC.LargerThreshold = RMC_LARGER_THRESHOLD;
+    userRMC.SmallerThreshold = RMC_SMALLER_THRESHOLD;
+    userRMC.InputSignalReversedState = DISABLE;
+    userRMC.NoiseCancellationTime = RMC_NOISE_CANCELLATION_TIME;
+#endif
 
    /* Enable and config the function for RMC channel */
    RMC_Enable(RMCx);

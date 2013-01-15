@@ -30,36 +30,36 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <termios.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <sys/poll.h>
+#include <poll.h>
 #include <assert.h>
 #include <pthread.h>
+#include <sys/time.h>
+#include <sys/types.h>
+#include <unistd.h>
 
 #include <mpq_standby_utils.h>
 
 /* Acknowledgement Packet */
 #define MPQ_SP_ACK_SIZE 3
-unsigned char mpq_sp_ack_packet[MPQ_SP_ACK_SIZE] =
+const unsigned char mpq_sp_ack_packet[MPQ_SP_ACK_SIZE] =
                           {SP_COMM_STARTCODE, 1, SP_COMM_GRP_ACK};
 
 #define MPQ_READY_SIZE 4
-unsigned char mpq_sp_ready_packet[MPQ_READY_SIZE] =
+const unsigned char mpq_sp_ready_packet[MPQ_READY_SIZE] =
              {SP_COMM_STARTCODE, 2, SP_GRP_CTRL_MSG, SP_CTRL_MSG_MPQ_READY};
 
 #define MPQ_NW_STANDBY_PKT_SIZE 4
-unsigned char mpq_nw_standby_packet[MPQ_NW_STANDBY_PKT_SIZE] =
+const unsigned char mpq_nw_standby_packet[MPQ_NW_STANDBY_PKT_SIZE] =
              {SP_COMM_STARTCODE, 2, SP_GRP_CTRL_MSG,
                                     SP_CTRL_MPQ_STATE_NW_STANDBY};
 
 #define MPQ_STANDBY_PKT_SIZE 4
-unsigned char mpq_standby_packet[MPQ_STANDBY_PKT_SIZE] =
+const unsigned char mpq_standby_packet[MPQ_STANDBY_PKT_SIZE] =
              {SP_COMM_STARTCODE, 2, SP_GRP_CTRL_MSG,
                                     SP_CTRL_MPQ_STATE_STANDBY};
 
@@ -69,7 +69,7 @@ static unsigned char rx_buffer[255];
 
 int mpq_standby_switch_state(int state)
 {
-   int bytes_ret = 0;
+   size_t bytes_ret = 0;
    int ret = 0;
    size_t size = 0;
    unsigned char *msg_ptr = NULL;
@@ -330,77 +330,39 @@ int mpq_standby_hostcomm_term(void)
    return 0;
 }
 
-int mpq_standby_gpio_init(void)
+int mpq_standby_mcu_gpio_ctrl(unsigned int cmd)
 {
-   host_cntxt.mcu_gpio_fd_val =
-          open("/sys/class/gpio/gpio77/value", O_RDWR);
-
-   if (host_cntxt.mcu_gpio_fd_val < 0)
-   {
-      MPQ_SP_DBG_MSG("GPIO-77 Value open failed with %d\n",
-                     host_cntxt.mcu_gpio_fd_val);
-      return -ENODEV;
-   }
-
-   host_cntxt.mcu_gpio_fd_dir =
-          open("/sys/class/gpio/gpio77/direction", O_RDWR);
-
-   if (host_cntxt.mcu_gpio_fd_dir < 0)
-   {
-      MPQ_SP_DBG_MSG("GPIO-77 Direction open failed with %d\n",
-                     host_cntxt.mcu_gpio_fd_dir);
-      return -ENODEV;
-   }
-
-   return 0;
-}
-
-int mpq_standby_gpio_set_direction(MPQ_GPIO_DIR dir)
-{
-   int bytes_ret = 0;
    int ret = 0;
 
-   switch (dir)
+   switch (cmd)
    {
-      case MPQ_GPIO_DIR_IN:
-         bytes_ret = write(host_cntxt.mcu_gpio_fd_dir, "in", 2);
-         if (bytes_ret != 2)
-            ret = -EIO;
+      case SET_MCU_BOOT_DLOAD:
+         ret = ioctl(host_cntxt.mcu_gpio_fd, MPQ_SET_MCU_BOOT_DLOAD);
          break;
-      case MPQ_GPIO_DIR_OUT:
-         bytes_ret = write(host_cntxt.mcu_gpio_fd_dir, "out", 3);
-         if (bytes_ret != 3)
-            ret = -EIO;
+      case SET_MCU_BOOT_NORMAL:
+         ret = ioctl(host_cntxt.mcu_gpio_fd, MPQ_SET_MCU_BOOT_NORMAL);
          break;
-   }
-
-   if (ret)
-   {
-      MPQ_SP_DBG_MSG("Failed to set GPIO Direction with ret %d\n", bytes_ret);
+      case SET_MCU_WAKEUP_SRC:
+         ret = ioctl(host_cntxt.mcu_gpio_fd, MPQ_SET_MCU_WAKEUP_SRC);
+         break;
    }
 
    return ret;
 }
 
-int mpq_standby_gpio_set_value(MPQ_GPIO_VALUE val)
+int mpq_standby_mcu_gpio_init(void)
 {
-   int bytes_ret = 0;
+   int ret = 0;
+   host_cntxt.mcu_gpio_fd = open(STANDBY_GPIO_DEV, O_RDWR);
 
-   switch (val)
+   if (host_cntxt.mcu_gpio_fd < 0)
    {
-      case MPQ_GPIO_HIGH:
-         bytes_ret = write(host_cntxt.mcu_gpio_fd_val, "1", 1);
-         break;
-      case MPQ_GPIO_LOW:
-         bytes_ret = write(host_cntxt.mcu_gpio_fd_val, "0", 1);
-         break;
+      MPQ_SP_DBG_MSG("%s open failed with %d\n", STANDBY_GPIO_DEV,
+                     host_cntxt.mcu_gpio_fd);
+      return -ENODEV;
    }
 
-   if (bytes_ret != 1)
-   {
-      MPQ_SP_DBG_MSG("Failed to set GPIO value with %d\n", bytes_ret);
-      return -EIO;
-   }
+   //MPQ_SP_DBG_MSG("MCU GPIO FD %d\n", host_cntxt.mcu_gpio_fd);
 
    return 0;
 }
@@ -414,6 +376,7 @@ static int mpq_standby_check_mcu_caps(void)
    struct timeval tv;
    MPQ_SP_PROC_CAPS *pMCUCaps = NULL;
    int ret = 0;
+   int x = 0;
 
    if (erase)
    {
@@ -453,6 +416,8 @@ static int mpq_standby_check_mcu_caps(void)
    }
    else if (ret == 0)
    {
+      MPQ_SP_DBG_MSG("No SP CAPS message received from MCU\n");
+      MPQ_SP_DBG_MSG("Initiating MCU DLOAD\n");
       dload = TRUE;
    }
    else
@@ -467,6 +432,12 @@ static int mpq_standby_check_mcu_caps(void)
           (rx_buffer[HOSTCOMM_COMMAND_INDEX] == SP_CTRL_MSG_SP_CAPS))
       {
          pMCUCaps = (MPQ_SP_PROC_CAPS *)&rx_buffer[HOSTCOMM_DATA_INDEX];
+
+         MPQ_SP_DBG_MSG("\n------ SP Firmware Details -----\n");
+         MPQ_SP_DBG_MSG("Firmware Version : %02x\n", pMCUCaps->fw_version);
+         MPQ_SP_DBG_MSG("IR Enable        : %02x\n", pMCUCaps->ir_enabled);
+         MPQ_SP_DBG_MSG("CEC Enabled      : %02x\n", pMCUCaps->cec_enabled);
+
          if (pMCUCaps->fw_version != SP_FIRMWARE_VERSION)
          {
             MPQ_SP_DBG_MSG("Firmware Upgrade Required \n");
@@ -476,7 +447,6 @@ static int mpq_standby_check_mcu_caps(void)
       }
       else
       {
-         int x = 0;
          for (x = 0; x < bytes_ret; x++)
             MPQ_SP_DBG_MSG("0x%02x ", rx_buffer[x]);
 
@@ -503,14 +473,6 @@ static int mpq_standby_check_mcu_caps(void)
       }
    }
 
-   /* Set as input after DLOAD Check Complete */
-   ret = mpq_standby_gpio_set_direction(MPQ_GPIO_DIR_IN);
-   if (ret)
-   {
-      MPQ_SP_DBG_MSG("mpq_standby_gpio_set_direction failed with %d\n", ret);
-      goto cleanup;
-   }
-
 cleanup:
    return ret;
 }
@@ -523,7 +485,7 @@ int mpq_standby_hostcomm_init(void)
    memset((void *)&host_cntxt, 0x00, sizeof(MPQ_STANDBY_HOST_CONTEXT));
 
    /* Initialize the GPIO required */
-   ret = mpq_standby_gpio_init();
+   ret = mpq_standby_mcu_gpio_init();
    if (ret)
    {
       MPQ_SP_DBG_MSG("Failed in mpq_standby_gpio_init with %d\n", ret);

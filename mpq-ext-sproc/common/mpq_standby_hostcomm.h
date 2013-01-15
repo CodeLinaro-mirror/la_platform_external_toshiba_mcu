@@ -33,7 +33,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 /*
  * Standby Processor Firmware Version.
  */
-#define SP_FIRMWARE_VERSION 0x01
+#define SP_FIRMWARE_VERSION 0x02
 
 /*
  * Host Communication Protocol Indexes.
