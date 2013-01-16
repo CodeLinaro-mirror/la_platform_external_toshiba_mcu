@@ -34,7 +34,7 @@ void SP_ResetMCU(void);
 void SP_FRCPowerOn(void);
 void SP_FRCPowerOff(void);
 void SP_WaitForDelay(unsigned int delay_ms);
-unsigned char SP_GetMPQState(void);
 void SP_HandleMPQWakeup(void);
+void SP_TimerCaptureInit(void);
 
 #endif /* _SP_TOSHIBA_COMMON_UTILS_H */

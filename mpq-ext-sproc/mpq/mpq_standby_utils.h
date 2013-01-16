@@ -32,8 +32,17 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include <pthread.h>
 #include <cutils/log.h>
+#include <linux/mpq_mcu_gpio_comm.h>
 
 #include <mpq_standby_hostcomm.h>
+
+#define __FD_SET(fd, fdsetp) \
+      (((fd_set *)(fdsetp))->fds_bits[(fd) >> 5] |= (1<<((fd) & 31)))
+#define __FD_ZERO(fdsetp)   \
+      (memset (fdsetp, 0, sizeof (*(fd_set *)(fdsetp))))
+
+#define __FD_CLR(fd, fdsetp)   \
+   (((fd_set *)(fdsetp))->fds_bits[(fd) >> 5] &= ~(1<<((fd) & 31)))
 
 #ifdef LOG_TAG
 #undef LOG_TAG
@@ -43,6 +52,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #define STANDBY_UART_DEV "/dev/ttyHSL2"
 #define STANDBY_RC_DEV   "/dev/user-sp-input-dev0"
+#define STANDBY_GPIO_DEV "/dev/mpq_mcu_gpio_dev0"
 
 #define FALSE (0)
 #define TRUE  (!FALSE)
@@ -65,8 +75,7 @@ typedef struct
    int        pipe_fd[2];
    pthread_t  uart_rx_tid;
    pthread_t  cmd_tid;
-   int        mcu_gpio_fd_val;
-   int        mcu_gpio_fd_dir;
+   int        mcu_gpio_fd;
 } MPQ_STANDBY_HOST_CONTEXT;
 
 typedef struct
@@ -87,6 +96,10 @@ typedef enum
    MPQ_GPIO_HIGH = 1
 } MPQ_GPIO_VALUE;
 
+#define SET_MCU_BOOT_DLOAD  0x1
+#define SET_MCU_BOOT_NORMAL 0x2
+#define SET_MCU_WAKEUP_SRC  0x3
+
 int mpq_standby_hostcomm_init(void);
 int mpq_standby_hostcomm_term(void);
 
@@ -97,10 +110,10 @@ int mpq_standby_ir_rc_handler(unsigned char *buffer);
 int mpq_standby_hdmi_cec_handler(unsigned char *buffer);
 int mpq_standby_hotplug_handler(unsigned char *buffer);
 
-int mpq_standby_gpio_set_direction(MPQ_GPIO_DIR dir);
-int mpq_standby_gpio_set_value(MPQ_GPIO_VALUE val);
-
 int mpq_standby_upgrade_fw(void);
 int mpq_standby_erase_flash(void);
+
+int mpq_standby_mcu_gpio_ctrl(unsigned int cmd);
+
 
 #endif /* _MPQ_STANDBY_UTILS_H */

@@ -29,6 +29,7 @@
 
 extern volatile unsigned char sleep;
 extern volatile SP_MPQ_STATE mpq_state;
+extern volatile unsigned short count;
 
 SP_UART_RING_BUFFER hostcomm_rb;
 SP_HOST_COMM_STATE  hostcomm_state;
@@ -59,14 +60,16 @@ void INTRX0_IRQHandler(void)
 {
    static unsigned char size = 0;
    volatile UART_Err err;
+   unsigned char data;
 
+   data = (uint8_t) UART_GetRxData(UART0);
    err = UART_GetErrState(UART0);
    if (UART_NO_ERR == err)
    {
       switch (hostcomm_state)
       {
          case HOST_COMM_SCODE_SEARCH:
-            if (SP_COMM_STARTCODE == (uint8_t) UART_GetRxData(UART0))
+            if (SP_COMM_STARTCODE == data)
             {
                hostcomm_rb.filled_size = size = 0;
                hostcomm_state = HOST_COMM_SIZE_SEARCH;
@@ -74,11 +77,11 @@ void INTRX0_IRQHandler(void)
             break;
          case HOST_COMM_SIZE_SEARCH:
             hostcomm_state = HOST_COMM_RX_DATA;
-            size = (uint8_t) UART_GetRxData(UART0);
+            size = data;
             break;
          case HOST_COMM_RX_DATA:
             hostcomm_rb.ring_buffer[hostcomm_rb.filled_size++] =
-                                (unsigned char) UART_GetRxData(UART0);
+                                (unsigned char) data;
             if (hostcomm_rb.filled_size == size)
                hostcomm_state = HOST_COMM_PROCESSING;
             break;
@@ -129,15 +132,19 @@ void SP_HostUARTSendData(unsigned char size)
 
 void SP_WakeupMPQ(void)
 {
-   /* Set PH0 as GPIO */
-   GPIO_DisableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_0);
-   GPIO_DisableFuncReg(GPIO_PH, GPIO_FUNC_REG_2, GPIO_BIT_0);
-   GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_0, GPIO_BIT_VALUE_1);
+   volatile int i = 0;
+   TMRB_SetCaptureTiming(TSB_TB0, TMRB_DISABLE_CAPTURE);
+   GPIO_SetInputEnableReg(GPIO_PH, GPIO_BIT_0, DISABLE);
    GPIO_SetOutputEnableReg(GPIO_PH, GPIO_BIT_0, ENABLE);
+   GPIO_DisableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_0);
 
    GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_0, GPIO_BIT_VALUE_0);
-   SP_WaitForDelay(1);
-   GPIO_WriteDataBit(GPIO_PH, GPIO_BIT_0, GPIO_BIT_VALUE_1);
+   for (i = 0; i < 10; i++);
+
+   GPIO_SetOutputEnableReg(GPIO_PH, GPIO_BIT_0, DISABLE);
+   GPIO_SetInputEnableReg(GPIO_PH, GPIO_BIT_0, ENABLE);
+   GPIO_EnableFuncReg(GPIO_PH, GPIO_FUNC_REG_1, GPIO_BIT_0);
+   TMRB_SetCaptureTiming(TSB_TB0, TMRB_CAPTURE_IN_RISING);
 }
 
 unsigned char IRFrameReceived = FALSE;
@@ -148,14 +155,25 @@ void SP_HandleIRKey(void)
 {
    if (IRFrameReceived == TRUE)
    {
+      #if(defined(RC5_FORMAT_RMC))
       if ((IR_Command & 0x800) == toggle_bit)
       {
          return;
       }
+      #endif
 
-      if ((IR_Command & 0xFF) == RMC_POWER_KEY)
+      if ((IR_Command & RMC_POWER_KEY_MASK) == RMC_POWER_KEY)
       {
          SP_HandleMPQWakeup();
+      }
+
+      if (mpq_state == MPQ_STATE_POWERDOWN)
+      {
+         IRFrameReceived = FALSE;
+         #if(defined(RC5_FORMAT_RMC))
+         toggle_bit = (IR_Command & 0x800);
+         #endif
+         return;
       }
 
       /* Send IR Command to Host */
@@ -167,7 +185,9 @@ void SP_HandleIRKey(void)
 
       /* Reset the flag */
       IRFrameReceived = FALSE;
+      #if(defined(RC5_FORMAT_RMC))
       toggle_bit = (IR_Command & 0x800);
+      #endif
    }
 }
 
@@ -195,15 +215,8 @@ void SP_HandleControlMsg(void)
           {
              SP_HostCommSendSPCaps();
              mpq_state = MPQ_STATE_ACTIVE;
-             SP_RedLEDPower(ON);
+             count = 0;
           }
-          break;
-       case SP_CTRL_MPQ_STATE_NW_STANDBY:
-          mpq_state = MPQ_STATE_SUSPEND;
-          break;
-       case SP_CTRL_MPQ_STATE_STANDBY:
-          SP_PowerOffPMIC();
-          mpq_state = MPQ_STATE_POWERDOWN;
           break;
        default:
           /* Do nothing */
@@ -224,7 +237,6 @@ void SP_HostCommHandlePacket(void)
       {
          case SP_COMM_GRP_ACK:
             /* Received Acknowledgement */
-            SP_DebugPrint("SP_COMM_GRP_ACK\n\r");
             break;
          case SP_GRP_CTRL_MSG:
             SP_HandleControlMsg();

@@ -28,13 +28,15 @@
 /*
  * IR Protocol Configuration.
  */
-#define RC5_FORMAT_RMC
+//#define RC5_FORMAT_RMC
+#define SAMSUNG_NEC_RMC
 
 /*
  * Protocol Specific Timings.
  */
 #ifdef RC5_FORMAT_RMC
 #define RMC_POWER_KEY                  ((uint32_t)0x0C)
+#define RMC_POWER_KEY_MASK             ((uint32_t)0xFF)
 #define RMC_MAX_CYCLE                   ((uint8_t)0x00)
 #define RMC_MIN_CYCLE                   ((uint8_t)0x00)
 #define RMC_MAX_LOW_WIDTH               ((uint8_t)0x00)
@@ -43,6 +45,20 @@
 #define RMC_TRG_MAX_DATA_BIT_CYCLE      ((uint8_t)0x83)
 #define RMC_LARGER_THRESHOLD            ((uint8_t)0x63)
 #define RMC_SMALLER_THRESHOLD           ((uint8_t)0x44)
+#define RMC_NOISE_CANCELLATION_TIME     ((uint8_t)0x0F)
+#endif
+
+#ifdef SAMSUNG_NEC_RMC
+#define RMC_POWER_KEY                  ((uint32_t)0x0070702)
+#define RMC_POWER_KEY_MASK             ((uint32_t)0x00FFFFFF)
+#define RMC_MAX_CYCLE                   ((uint8_t)0x51)
+#define RMC_MIN_CYCLE                   ((uint8_t)0x3F)
+#define RMC_MAX_LOW_WIDTH               ((uint8_t)0x2D)
+#define RMC_MIN_LOW_WIDTH               ((uint8_t)0x1B)
+#define RMC_TRG_LOW_WIDTH               ((uint8_t)0xFF)
+#define RMC_TRG_MAX_DATA_BIT_CYCLE      ((uint8_t)0xFE)
+#define RMC_LARGER_THRESHOLD            ((uint8_t)0x00)
+#define RMC_SMALLER_THRESHOLD           ((uint8_t)0x2D)
 #define RMC_NOISE_CANCELLATION_TIME     ((uint8_t)0x0F)
 #endif
 

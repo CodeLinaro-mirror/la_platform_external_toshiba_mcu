@@ -40,7 +40,8 @@ int main(void)
    /* Wait for Supply ON. */
    while(!GPIO_ReadDataBit(GPIO_PC, GPIO_BIT_1));
 
-   SP_RedLEDPower(ON);
+   SP_GreenLEDPower(OFF);
+   SP_RedLEDPower(OFF);
 
    /* Turn ON PMIC */
    SP_IssuePMICReset();
@@ -72,6 +73,23 @@ int main(void)
       SP_HandleHDMIHotplug();
 
       SP_HandleVGAHotplug();
+
+      switch (mpq_state)
+      {
+         case MPQ_STATE_POWERDOWN:
+            SP_RedLEDPower(ON);
+            SP_GreenLEDPower(OFF);
+            break;
+         case MPQ_STATE_SUSPEND:
+            SP_RedLEDPower(OFF);
+            SP_GreenLEDPower(ON);
+            break;
+         case MPQ_STATE_ACTIVE:
+            SP_RedLEDPower(ON);
+            SP_GreenLEDPower(ON);
+            break;
+      }
+
    }
 
    return 0;

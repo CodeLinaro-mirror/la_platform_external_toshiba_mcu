@@ -50,6 +50,7 @@ IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define MPQ_RC_KEY_RELEASED   0x03
 
 #define MPQ_RC_MASK_RC6  0xFF
+#define MPQ_RC_MASK_NEC  0xFFFFFF
 #define MPQ_IR_MESG_SIZE 5
 
 static int ir_rc_fd = 0;
@@ -75,21 +76,10 @@ static int mpq_standby_ir_rc_key_event(int scancode)
    unsigned char buffer[MPQ_IR_MESG_SIZE] = {0};
 
    buffer[0] = MPQ_RC_KEY_PRESSED;
-   *(int *)&buffer[1] = (scancode & MPQ_RC_MASK_RC6);
+   *(int *)&buffer[1] = (scancode & MPQ_RC_MASK_NEC);
 
    MPQ_SP_DBG_MSG("<%d> Scan Code : 0x%08x\n", ir_rc_fd, scancode);
 
-   bytes_ret = write(ir_rc_fd, buffer, MPQ_IR_MESG_SIZE);
-   if (MPQ_IR_MESG_SIZE != bytes_ret)
-   {
-       MPQ_SP_DBG_MSG("Wrote %d bytes instaed of %d bytes",
-                      bytes_ret, MPQ_IR_MESG_SIZE);
-       ret = -EINVAL;
-   }
-
-   usleep(1000);
-
-   buffer[0] = MPQ_RC_KEY_RELEASED;
    bytes_ret = write(ir_rc_fd, buffer, MPQ_IR_MESG_SIZE);
    if (MPQ_IR_MESG_SIZE != bytes_ret)
    {
