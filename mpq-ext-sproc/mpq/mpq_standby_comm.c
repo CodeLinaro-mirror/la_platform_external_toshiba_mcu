@@ -451,8 +451,7 @@ static int mpq_standby_check_mcu_caps(void)
             MPQ_SP_DBG_MSG("0x%02x ", rx_buffer[x]);
 
          MPQ_SP_DBG_MSG("Invalid Message received instead of SP Caps\n");
-         ret = -EIO;
-         goto cleanup;
+         dload = TRUE;
       }
    }
 
