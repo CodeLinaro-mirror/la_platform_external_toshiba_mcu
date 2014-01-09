@@ -1,0 +1,15 @@
+; Scatter File for Standby Application.
+
+FLASH_LOAD 0x0000 0x00080000
+{
+  CODE_AREA 0x00000000 0x00080000
+  {
+    startup_TMPM330.o (RESET, +First)
+    * (+RO)
+  }
+
+  DATA_AREA 0x20000000 0x00008000
+  {
+    * (+RW, +ZI)
+  }
+}
