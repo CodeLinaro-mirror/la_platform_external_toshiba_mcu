@@ -1,0 +1,14 @@
+; Scatter Load file for Download application.
+
+FLASH_LOAD 0x20001000
+{ 
+      CODE_AREA 0x20001000
+      {
+          startup_TMPM330.o(RESET, +FIRST)  
+          *.o (+RO)
+      }
+      DATA_AREA 0x20003000
+      {
+          *.o(+RW, +ZI)    
+      }
+}
